@@ -1,0 +1,55 @@
+# Minimal next-state model for the simple-FPS shared-skin dataset.
+# Stage 1 (steps 0 .. rollout_start) is one-step teacher forcing; stage 2 adds a
+# 24-step rollout loss on motion (the best horizon in the CS2 ablations).
+# best.pt is the step with the lowest val drift. Simplified from v2 (configs/v2.yaml) by the
+# exploratory ablations, each with no measured loss: no learned map in the hit model, shots from the
+# last 10 frames only, uniform spawn choice, one checkpoint selection, no calibration.
+data:
+  root: dataset_custom_shared_skins
+  val_episodes: 4          # whole train episodes held out for checkpoint selection
+
+model:
+  window: 40               # matches the [B, 40, 4, 16] interface; > 30-frame death, so the timer is visible
+  history: 3               # frames the motion MLP sees (window length barely mattered in CS2)
+  hidden: 256
+  layers: 3
+  map_channels: 16
+  map_resolution: 0.25     # metres per learned map cell
+  hit_hidden: 64
+  hit_map_channels: 0      # no learned map in the hit model (v2: 4 channels at 1 m; v1: 8 at 0.25 m, memorised)
+  hit_shot_window: 10      # shots older than 10 frames are ignored (deaths follow a hit within 1-2 frames)
+  spawn_model: false       # spawn point chosen uniformly (measured choice is near uniform)
+  hit_dropout: 0.1
+  los_points: 16           # occupancy samples along each shooter -> victim segment
+
+train:
+  steps: 20000
+  batch_size: 512          # windows; x4 players per window
+  lr: 0.001
+  weight_decay: 0.0001
+  hit_weight_decay: 0.001   # stronger on the hit model, which overfit in v1
+  warmup_steps: 500
+  grad_clip: 1.0
+  rollout_start: 12000
+  rollout_horizon: 24
+  rollout_batch_size: 128
+  eval_every: 2000
+  log_every: 100
+  seed: 0
+  selection: single       # every weight from the step with the lowest val drift
+  calibrate: false
+
+loss:
+  velocity: 1.0
+  position: 1.0
+  grounded: 0.2
+  death: 1.0
+  spawn: 0.1               # unused with spawn_model: false
+  rollout_position: 1.0
+  rollout_velocity: 0.2
+
+eval:
+  val_stride: 3            # one-step validation on every 3rd transition. Must be coprime with 4:
+                           # the bots act on a 4-frame cycle and a stride of 4 can miss every death.
+  rollout_starts_per_episode: 32
+  rollout_horizon: 100     # 5 s
